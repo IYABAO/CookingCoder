@@ -110,6 +110,7 @@ python achievements/scripts/stats.py   # 看积分和徽章
 - `recommend_recipe`：随机推荐
 - `get_weekly_plan`：本周及后续几周的推荐（按菜谱索引轮换）
 - `get_shopping_list`：按本周推荐汇总买菜清单（同名食材自动合并累加，按肉禽蛋/水产/蔬菜/豆制品/干货/调味分区，输出可粘贴的 Markdown 勾选清单）
+- `find_by_ingredients`：按冰箱现有食材反查今晚能做什么（自动归一番茄=西红柿、猪肉=猪里脊，区分缺主料与可省略的葱姜蒜）
 
 配合 Claude Code / Cursor 使用，让 AI 当你的私人厨艺助手。
 

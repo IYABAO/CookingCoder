@@ -38,8 +38,9 @@ def test_tool_list_includes_shopping_list():
             return await client.list_tools()
 
     names = {t.name for t in asyncio.run(go())}
-    assert len(names) == 6, f"工具数应为 6，实际 {names}"
+    assert len(names) == 7, f"工具数应为 7，实际 {names}"
     assert "get_shopping_list" in names
+    assert "find_by_ingredients" in names
 
 
 def test_parse_ingredients_on_known_recipe():

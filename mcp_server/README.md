@@ -12,6 +12,7 @@
 | `recommend_recipe` | 随机推荐一道菜（可限定难度/标签） |
 | `get_weekly_plan` | 本周及后续几周的推荐（按 `recipes/_index.md` 轮换） |
 | `get_shopping_list` | 本周（可多周）买菜清单：合并同名食材、按采购分区、输出 Markdown 勾选表 |
+| `find_by_ingredients` | 按冰箱现有食材反查能做的菜：主料齐 / 还缺几样 / 可省略的葱姜蒜 |
 
 ### `get_shopping_list` 用法
 
@@ -25,6 +26,26 @@
 - 同名食材单位一致时累加（`200g + 300g = 500g`、`3瓣 + 4瓣 = 7瓣`）；单位不同时如实并列（`1块 / 3片`）。
 - `markdown` 可直接贴进手机备忘录当勾选清单，条数与 `item_count` 一致。
 - 用量沿用菜谱原份量（2 人份为主），多人吃自行翻倍。
+
+### `find_by_ingredients` 用法
+
+```json
+{"query": {"ingredients": ["番茄", "鸡蛋", "葱"], "max_missing": 2}}
+```
+
+返回字段：`ingredients / ready_count / total / recipes`。每道菜含：
+
+- `ready`：主料齐，可直接做；
+- `missing`：还缺的主料；
+- `optional_missing`：缺葱姜蒜/基础调味，通常可省略；
+- `matched`：已匹配的食材；`match_ratio`：主料匹配比例。
+
+`番茄=西红柿`、`猪肉=猪里脊/五花肉/排骨`、`鸡蛋=蛋清` 等同义词自动归一；`蒜蓉油麦菜` 的蒜、`蜜汁鸡翅` 的蜂蜜不会被当作可省略项。
+
+```python
+fridge = await client.call_tool("find_by_ingredients", {"query": {"ingredients": ["番茄", "鸡蛋"]}})
+print(fridge.content[0].text)
+```
 
 ## 安装
 

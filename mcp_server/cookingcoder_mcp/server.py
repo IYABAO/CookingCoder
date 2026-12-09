@@ -8,6 +8,7 @@
 - recommend_recipe: 随机/按条件推荐
 - get_weekly_plan: 获取本周推荐
 - get_shopping_list: 按本周推荐汇总买菜清单
+- find_by_ingredients: 按冰箱现有食材反查今晚能做什么
 
 用法：
     python -m cookingcoder_mcp.server          # STDIO 模式
@@ -33,7 +34,7 @@ WEEKLY_HEADING = "## 每周推荐轮换"
 mcp = FastMCP(
     "cookingcoder",
     version="2.0.0",
-    instructions="一个家常菜谱工具，支持按菜名查菜谱、按五维标签（菜系/口味/人群/技法/耗时档）筛选、自然语言约束查询、随机推荐、本周推荐与本周买菜清单。",
+    instructions="一个家常菜谱工具，支持按菜名查菜谱、按五维标签（菜系/口味/人群/技法/耗时档）筛选、自然语言约束查询、随机推荐、本周推荐、本周买菜清单，以及按冰箱现有食材反查今晚能做什么。",
 )
 
 
@@ -318,6 +319,157 @@ def _is_skipped_ingredient(name: str) -> bool:
         return False
     return all(p in SKIP_INGREDIENTS or p.endswith("水") for p in parts)
 
+# ---- 冰箱模式：按现有食材匹配 ----
+
+# 同义词组：组内任一值视为同一食材；组外不做模糊包含，避免“葱”误配“洋葱”。
+# 每组第一个值是内部归一键，不对外展示。
+INGREDIENT_ALIAS_GROUPS = (
+    ("西红柿", "番茄"),
+    ("土豆", "马铃薯", "洋芋"),
+    ("青椒", "柿子椒", "菜椒"),
+    ("鸡蛋", "蛋", "蛋清", "蛋黄"),
+    ("猪肉", "猪里脊", "猪后腿肉", "五花肉", "带皮五花肉", "猪肋排", "猪小排", "猪肉末", "里脊", "排骨", "猪五花肉"),
+    ("牛肉", "牛腩", "牛腱子", "牛肉末", "牛里脊"),
+    ("鸡肉", "鸡腿肉", "鸡中翅", "土鸡", "三黄鸡", "鸡胸肉", "鸡翅", "鸡腿", "整鸡"),
+    ("虾", "鲜虾", "虾仁", "大虾", "基围虾", "对虾", "鲜虾仁"),
+    ("鱼", "鲈鱼", "带鱼", "草鱼", "黑鱼", "龙利鱼", "鱼片", "草鱼片", "龙利鱼片", "黑鱼片"),
+    ("豆腐", "嫩豆腐", "老豆腐", "内酯豆腐"),
+    ("蒜", "大蒜", "蒜瓣", "蒜末"),
+    ("葱", "小葱", "大葱", "香葱", "葱末", "葱花"),
+    ("姜", "生姜", "姜片", "姜末"),
+    ("花椒", "花椒粉"),
+    ("辣椒", "干辣椒", "小米辣", "辣椒面"),
+    ("香菇", "干香菇"),
+    ("木耳", "水发木耳", "黑木耳"),
+    ("玉米", "甜玉米", "水果玉米", "玉米粒"),
+    ("胡萝卜", "红萝卜"),
+    ("茄子", "长茄子", "紫茄子"),
+    ("包菜", "圆白菜", "卷心菜"),
+    ("青菜", "当季绿叶菜", "绿叶菜", "菠菜", "油麦菜", "生菜", "小白菜", "空心菜"),
+    ("青蒜", "蒜苗", "青蒜苗"),
+    ("香菜", "芫荽"),
+    ("火腿", "午餐肉"),
+)
+
+# 基础调味、香料、葱姜蒜等：用户没列也能做，计入 optional_missing，不算缺主料。
+_OPTIONAL_NAMES = {
+    "盐", "糖", "白糖", "冰糖", "食用油", "油", "橄榄油", "香油", "花生油", "菜籽油",
+    "生抽", "老抽", "酱油", "蒸鱼豉油", "蚝油", "料酒", "黄酒", "醋", "香醋",
+    "淀粉", "生粉", "土豆淀粉", "清水", "水", "温水", "开水", "冰水", "凉开水",
+    "花椒", "花椒粉", "胡椒", "胡椒粉", "八角", "桂皮", "香叶", "孜然", "五香粉",
+    "鸡精", "味精", "白芝麻", "芝麻", "葱", "小葱", "大葱", "香葱", "葱末", "葱花",
+    "姜", "生姜", "姜片", "姜末", "蒜", "大蒜", "蒜瓣", "蒜末", "香菜", "芫荽",
+    "豆豉", "甜面酱", "番茄酱", "蜂蜜", "虾皮", "蒜苗", "青蒜", "青蒜苗",
+}
+
+# 标题点名的关键食材不能被当作“可省略”：蒜蓉菜必须有蒜，蜜汁菜必须有蜂蜜。
+_TITLE_REQUIRED = (
+    ("蒜蓉", {"蒜", "大蒜", "蒜瓣", "蒜末"}),
+    ("蜜汁", {"蜂蜜"}),
+)
+
+
+def _normalize_ingredient(name: str) -> str:
+    """去掉括号注释与空白，统一小写，便于同义词匹配。"""
+    text = re.sub(r"[（(][^）)]*[）)]", "", name)
+    return re.sub(r"\s+", "", text).strip().lower()
+
+
+def _ingredient_tokens(name: str) -> list[str]:
+    """把“猪里脊/牛里脊”这类并列写法拆成独立食材 token。"""
+    normalized = _normalize_ingredient(name)
+    tokens = [p.strip() for p in re.split(r"[/、|]|或", normalized) if p.strip()]
+    return tokens or [normalized]
+
+
+def _ingredient_key(name: str) -> str:
+    """把食材 token 映射到同义词组键；组外返回原 token。"""
+    token = _normalize_ingredient(name)
+    for group in INGREDIENT_ALIAS_GROUPS:
+        if token in group:
+            return group[0]
+    return token
+
+
+def _is_optional_ingredient(name: str, recipe_title: str) -> bool:
+    """基础调味/葱姜蒜可省略；但标题点名的蒜蓉、蜜汁食材除外。"""
+    tokens = _ingredient_tokens(name)
+    for keyword, required_names in _TITLE_REQUIRED:
+        if keyword in recipe_title and any(t in required_names for t in tokens):
+            return False
+    return all(t in _OPTIONAL_NAMES for t in tokens)
+
+
+def _match_recipe_by_ingredients(recipe: dict, available_keys: set[str]) -> dict:
+    """计算一道菜与用户现有食材的匹配结果。"""
+    matched: list[str] = []
+    missing: list[str] = []
+    optional_missing: list[str] = []
+    for ing in _parse_ingredients(recipe["body"]):
+        name = ing["name"]
+        if _is_skipped_ingredient(name):
+            continue
+        tokens = _ingredient_tokens(name)
+        if any(_ingredient_key(token) in available_keys for token in tokens):
+            matched.append(name)
+        elif _is_optional_ingredient(name, recipe["title"]):
+            optional_missing.append(name)
+        else:
+            missing.append(name)
+
+    core_count = len(matched) + len(missing)
+    ratio = round(len(matched) / core_count, 2) if core_count else 1.0
+    summary = _recipe_summary(recipe)
+    return {
+        "title": recipe["title"],
+        "file": recipe["file"],
+        "ready": not missing,
+        "matched": matched,
+        "missing": missing,
+        "optional_missing": optional_missing,
+        "match_ratio": ratio,
+        "meta": summary,
+    }
+
+
+def _find_by_ingredients(
+    ingredients: list[str],
+    limit: int = 10,
+    max_missing: int = 2,
+) -> dict:
+    """按冰箱现有食材返回可做/差几样的菜，ready 表示主料齐。"""
+    cleaned: list[str] = []
+    for raw in ingredients:
+        if not isinstance(raw, str):
+            continue
+        value = raw.strip()
+        if value and value not in cleaned:
+            cleaned.append(value)
+    if not cleaned:
+        return {"error": "ingredients 不能为空，示例：['鸡蛋','西红柿']"}
+    if not 1 <= limit <= 40:
+        return {"error": "limit 必须在 1–40 之间"}
+    if not 0 <= max_missing <= 6:
+        return {"error": "max_missing 必须在 0–6 之间"}
+
+    available_keys = {_ingredient_key(item) for item in cleaned}
+    matches: list[dict] = []
+    for recipe in _load_all_recipes():
+        item = _match_recipe_by_ingredients(recipe, available_keys)
+        # 至少用上用户报的一样食材，避免“巧克力”也能匹配出一堆差两样的菜。
+        if item["matched"] and len(item["missing"]) <= max_missing:
+            matches.append(item)
+
+    matches.sort(key=lambda item: (0 if item["ready"] else 1, len(item["missing"]), -len(item["matched"]), item["title"]))
+    return {
+        "ingredients": cleaned,
+        "max_missing": max_missing,
+        "ready_count": sum(1 for item in matches if item["ready"]),
+        "total": len(matches),
+        "recipes": matches[:limit],
+    }
+
+
 # 用量解析：前缀数字（整数/小数/半/分数）+ 单位，单位按长度倒序匹配
 _AMOUNT_RE = re.compile(
     r"^(?P<num>\d+(?:\.\d+)?|半|1/\d+)\s*"
@@ -561,6 +713,12 @@ class ShoppingListQuery(BaseModel):
     weeks: int = Field(default=1, ge=1, le=8, description="采购清单覆盖周数，1–8，默认 1（本周）")
 
 
+class FridgeQuery(BaseModel):
+    ingredients: list[str] = Field(min_length=1, description="冰箱现有食材，如 ['鸡蛋','西红柿','葱']")
+    limit: int = Field(default=10, ge=1, le=40, description="返回菜谱数量上限，1–40")
+    max_missing: int = Field(default=2, ge=0, le=6, description="最多容忍缺几样主料，0 表示只要主料齐的")
+
+
 # ---- 工具 ----
 
 @mcp.tool()
@@ -661,6 +819,19 @@ async def get_shopping_list(query: ShoppingListQuery) -> dict:
     并附一份可直接贴到备忘录的 Markdown 勾选清单。清水等无需采购项不计入。
     """
     return _shopping_list(query.weeks)
+
+
+@mcp.tool()
+async def find_by_ingredients(query: FridgeQuery) -> dict:
+    """按冰箱里现有的食材推荐今晚能做的菜。
+
+    输入食材列表（如 ['鸡蛋','西红柿','葱']），返回：
+    - ready=true：主料齐，可直接做；
+    - missing：还缺的主料；
+    - optional_missing：缺葱姜蒜/基础调味，通常可省略。
+    同义词（番茄=西红柿、猪肉=猪里脊）自动归一，按匹配度排序。
+    """
+    return _find_by_ingredients(query.ingredients, limit=query.limit, max_missing=query.max_missing)
 
 
 # ---- 入口 ----

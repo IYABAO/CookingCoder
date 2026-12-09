@@ -40,7 +40,7 @@ def _call_tool(name: str, arguments: dict):
 def test_list_tools_includes_weekly_plan():
     tools = _list_tools()
     names = {tool.name for tool in tools}
-    assert len(names) == 6, f"工具数应为 6，实际 {names}"
+    assert len(names) == 7, f"工具数应为 7，实际 {names}"
     assert names == {
         "get_recipe",
         "list_recipes",
@@ -48,6 +48,7 @@ def test_list_tools_includes_weekly_plan():
         "recommend_recipe",
         "get_weekly_plan",
         "get_shopping_list",
+        "find_by_ingredients",
     }
 
 
