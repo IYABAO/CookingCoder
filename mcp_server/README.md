@@ -9,7 +9,7 @@
 | `get_recipe` | 按菜名查菜谱（完整食材 + 步骤） |
 | `list_recipes` | 按标签/难度筛选菜谱 |
 | `search_by_constraint` | 自然语言约束查询（如“30分钟内、川菜、下饭”） |
-| `recommend_recipe` | 随机推荐一道菜（可限定难度/标签） |
+| `recommend_recipe` | 随机推荐一道菜（可限定难度/菜系/口味/人群/技法/耗时档） |
 | `get_weekly_plan` | 本周及后续几周的推荐（按 `recipes/_index.md` 轮换） |
 | `get_shopping_list` | 本周（可多周）买菜清单：合并同名食材、按采购分区、输出 Markdown 勾选表 |
 | `find_by_ingredients` | 按冰箱现有食材反查能做的菜：主料齐 / 还缺几样 / 可省略的葱姜蒜 |
@@ -97,8 +97,8 @@ async def main():
         # 查菜谱
         res = await client.call_tool("get_recipe", {"query": {"name": "青椒肉丝"}})
         print(res.content[0].text)
-        # 随机推荐
-        rec = await client.call_tool("recommend_recipe", {"query": {"difficulty": "简单"}})
+        # 随机推荐（可按难度/菜系/口味/人群/技法/耗时档限定）
+        rec = await client.call_tool("recommend_recipe", {"query": {"crowd": "孩子", "tech": "蒸", "time": "快手"}})
         print(rec.content[0].text)
         # 本周及后续四周推荐
         plan = await client.call_tool("get_weekly_plan", {"query": {"weeks": 4}})

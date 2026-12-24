@@ -107,7 +107,7 @@ python achievements/scripts/stats.py   # 看积分和徽章
 - `get_recipe`：按菜名查菜谱
 - `list_recipes`：按五维标签（菜系/口味/人群/技法/耗时档）+ 难度筛选
 - `search_by_constraint`：自然语言约束查询（如"30分钟内、川菜、下饭、孩子也能吃"）
-- `recommend_recipe`：随机推荐
+- `recommend_recipe`：随机推荐（可按难度/菜系/口味/人群/技法/耗时档限定）
 - `get_weekly_plan`：本周及后续几周的推荐（按菜谱索引轮换）
 - `get_shopping_list`：按本周推荐汇总买菜清单（同名食材自动合并累加，按肉禽蛋/水产/蔬菜/豆制品/干货/调味分区，输出可粘贴的 Markdown 勾选清单）
 - `find_by_ingredients`：按冰箱现有食材反查今晚能做什么（自动归一番茄=西红柿、猪肉=猪里脊，区分缺主料与可省略的葱姜蒜）

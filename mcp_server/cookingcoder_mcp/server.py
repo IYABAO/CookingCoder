@@ -703,6 +703,9 @@ class RecommendQuery(BaseModel):
     tag: str | None = Field(default=None, description="限定标签（旧格式兼容）")
     cuisine: str | None = Field(default=None, description="限定菜系")
     taste: str | None = Field(default=None, description="限定口味")
+    crowd: str | None = Field(default=None, description="限定人群：新手/上班族/家庭/孩子/健身/宴客/滋补")
+    tech: str | None = Field(default=None, description="限定技法：炒/炖/蒸/煎/炸/焖/卤/烧/煮/凉拌/烤")
+    time: str | None = Field(default=None, description="限定耗时档：快手/常规/硬菜")
 
 
 class WeeklyPlanQuery(BaseModel):
@@ -780,7 +783,7 @@ async def search_by_constraint(query: ConstraintQuery) -> dict:
 
 @mcp.tool()
 async def recommend_recipe(query: RecommendQuery) -> dict:
-    """随机推荐一道菜，可按难度/菜系/口味限定。"""
+    """随机推荐一道菜，可按难度/菜系/口味/人群/技法/耗时档限定。"""
     import random
     recipes = _load_all_recipes()
     filters = {
@@ -788,6 +791,9 @@ async def recommend_recipe(query: RecommendQuery) -> dict:
         "tag": query.tag,
         "cuisine": query.cuisine,
         "taste": query.taste,
+        "crowd": query.crowd,
+        "tech": query.tech,
+        "time": query.time,
     }
     pool = _filter_recipes(recipes, filters)
     if not pool:
@@ -798,7 +804,6 @@ async def recommend_recipe(query: RecommendQuery) -> dict:
         "meta": pick["meta"],
         "body": pick["body"].strip(),
     }
-
 
 @mcp.tool()
 async def get_weekly_plan(query: WeeklyPlanQuery) -> dict:
